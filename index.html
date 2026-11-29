@@ -114,7 +114,7 @@ var MENU=[
 ['Overview',['Dashboard']],
 ['Learners',['Learners','Parents','Classes','Subjects','ClassSubjects']],
 ['Daily',['Attendance','StaffAttendance','Timetable','Incidents','Calendar','Communications']],
-['Assessment',['Tasks','Capture Marks','Reports','Promotion']],
+['Assessment',['Tasks','Capture Marks','Mark Sheet','Reports','Promotion']],
 ['Staff & Leave',['Staff','LeaveRequests','LeaveTypes','LeaveBalances']],
 ['Finance',['Budgets','BudgetLines','Expenses','FeeStructures','Invoices','Payments']],
 ['Resources',['Assets','Library','LibraryLoans']],
@@ -138,18 +138,18 @@ $('#lu').value=st('api')||'https://script.google.com/macros/s/AKfycbw7ljXYod3pwf
 
 async function doLogin(){
  try{API=$('#lu').value.trim();if(!API)return toast('Enter the web app URL');
- var d=await api('login',{email:$('#le').value,password:$('#lp').value});
+ var d=await api('login',{email:$('#le').value.trim(),password:$('#lp').value});
  TOK=d.token;USER=d.user;st('api',API);
  $('#login').style.display='none';$('#app').style.display='block';$('#who').textContent=USER.name+' ('+USER.role+')';
  try{PERM=await api('perms')}catch(e){PERM=null}
  buildNav();go('Dashboard')}catch(e){toast(e.message)}}
 var PERM=null;
-function okMenu(n){if(!PERM||n==='Dashboard')return true;var t=n==='Capture Marks'?'Marks':n;return PERM.read.indexOf(t)>-1}
+function okMenu(n){if(!PERM||n==='Dashboard')return true;var t=(n==='Capture Marks'||n==='Mark Sheet')?'Marks':n;return PERM.read.indexOf(t)>-1}
 function buildNav(){$('#nav').innerHTML=MENU.map(function(g){var items=g[1].filter(okMenu);return items.length?'<h4>'+g[0]+'</h4>'+items.map(function(n){return'<a onclick="go(\''+n+'\')">'+n.replace(/([a-z])([A-Z])/g,'$1 $2')+'</a>'}).join(''):''}).join('')}
 function go(n){
  document.querySelectorAll('nav a').forEach(function(a){a.classList.toggle('on',a.textContent===n.replace(/([a-z])([A-Z])/g,'$1 $2'))});
  $('#nav').classList.remove('open');$('#main').innerHTML='<p>Loading...</p>';
- var f=n==='Dashboard'?dash:n==='Attendance'?attend:n==='Capture Marks'?marks:function(){return grid(n)};
+ var f=n==='Dashboard'?dash:n==='Attendance'?attend:n==='Capture Marks'?marks:n==='Mark Sheet'?sheet:function(){return grid(n)};
  f().catch(function(e){$('#main').innerHTML='<div class="card err">'+esc(e.message)+'</div>'})}
 
 async function dash(){
@@ -207,7 +207,46 @@ async function marks(){
  await Promise.all(['Classes','Learners','Tasks','Marks','Subjects'].map(function(t){return load(t,true)}));
  $('#main').innerHTML='<h2>Capture Marks</h2><div class="bar"><label>Class<select id="mc">'+opts(refOpts('Classes'),'',true)+'</select></label><label>Task<select id="mt"></select></label><button class="p" onclick="mSave()">Save marks</button></div><div id="mi" style="color:var(--mu);margin-bottom:8px"></div><div class="tw"><table><thead><tr><th>#</th><th>Learner</th><th>Mark</th><th></th></tr></thead><tbody id="mb2"></tbody></table></div>';
  $('#mc').onchange=function(){$('#mt').innerHTML=opts(DB.Tasks.filter(function(t){return t.classId===$('#mc').value}).map(function(t){return[t.id,lab('Subjects',t.subjectId)+' - '+t.title+' (T'+t.term+')']}),'',true);mDraw()};
- $('#mt').onchange=mDraw}
+ $('#mt').onchange=mDraw;
+ if(DB.Classes.length){$('#mc').selectedIndex=1;$('#mc').onchange();if($('#mt').options.length>1){$('#mt').selectedIndex=1;mDraw()}}}
+
+function lvl(p){return p>=80?7:p>=70?6:p>=60?5:p>=50?4:p>=40?3:p>=30?2:1}
+function wavg(tasks,mk,wk){
+ var sw=0,sum=0,n=0;
+ tasks.forEach(function(k){var m=mk(k);if(m===null)return;var w=Number(k[wk])||0;sum+=(m/Number(k.totalMark)*100)*w;sw+=w;n++});
+ if(!n)return null;
+ if(!sw){sum=0;tasks.forEach(function(k){var m=mk(k);if(m!==null)sum+=m/Number(k.totalMark)*100});return sum/n}
+ return sum/sw}
+var SK=[];
+async function sheet(){
+ await Promise.all(['Classes','Learners','Tasks','Marks','Subjects','Reports'].map(function(t){return load(t,true)}));
+ var mo=new Date().getMonth(),ct=mo<3?1:mo<6?2:mo<9?3:4;
+ $('#main').innerHTML='<h2>Mark Sheet (SBA)</h2><div class="bar"><label>Class<select id="kc">'+opts(refOpts('Classes'),DB.Classes[0]?DB.Classes[0].id:'')+'</select></label><label>Subject<select id="ks">'+opts(refOpts('Subjects'),DB.Subjects[0]?DB.Subjects[0].id:'')+'</select></label><label>Term<select id="kt">'+opts([['1','Term 1'],['2','Term 2'],['3','Term 3'],['4','Term 4']],String(ct))+'</select></label><button class="p" onclick="skSave()">Save to Reports</button></div><div class="tw"><table id="kg"></table></div>';
+ $('#kc').onchange=$('#ks').onchange=$('#kt').onchange=skDraw;skDraw()}
+function skDraw(){
+ var c=$('#kc').value,s=$('#ks').value,t=$('#kt').value;
+ var all=DB.Tasks.filter(function(k){return k.classId===c&&k.subjectId===s});
+ var tt=all.filter(function(k){return String(k.term)===t});
+ var L=DB.Learners.filter(function(l){return l.classId===c&&l.status!=='Left'}).sort(function(a,b){return String(a.surname).localeCompare(b.surname)});
+ SK=L.map(function(l){
+  var mk=function(k){var m=DB.Marks.find(function(x){return x.taskId===k.id&&x.learnerId===l.id});return m&&m.mark!==''?Number(m.mark):null};
+  return{l:l,cells:tt.map(mk),tp:wavg(tt,mk,'termWeight'),yp:wavg(all,mk,'sbaWeight')}});
+ var f=function(v){return v===null?'-':v.toFixed(1)};
+ var h='<thead><tr><th>#</th><th>Learner</th>'+tt.map(function(k){return'<th>'+esc(k.title)+'<br>/'+esc(k.totalMark)+' ('+(Number(k.termWeight)||0)+'%)</th>'}).join('')+'<th>Term %</th><th>Level</th><th>Year SBA %</th><th>Level</th></tr></thead><tbody>';
+ h+=SK.map(function(x,i){return'<tr><td>'+(i+1)+'</td><td>'+esc(x.l.surname+', '+x.l.firstName)+'</td>'+x.cells.map(function(v){return'<td>'+(v===null?'-':v)+'</td>'}).join('')+'<td><b>'+f(x.tp)+'</b></td><td>'+(x.tp===null?'':lvl(Math.round(x.tp)))+'</td><td><b>'+f(x.yp)+'</b></td><td>'+(x.yp===null?'':lvl(Math.round(x.yp)))+'</td></tr>'}).join('');
+ var tv=SK.filter(function(x){return x.tp!==null}),yv=SK.filter(function(x){return x.yp!==null});
+ var av=function(a,k){return a.length?a.reduce(function(p,x){return p+x[k]},0)/a.length:null};
+ h+='<tr><td></td><td><b>Class average</b></td>'+tt.map(function(){return'<td></td>'}).join('')+'<td><b>'+f(av(tv,'tp'))+'</b></td><td></td><td><b>'+f(av(yv,'yp'))+'</b></td><td></td></tr></tbody>';
+ $('#kg').innerHTML=tt.length?h:'<tbody><tr><td>No tasks for this class, subject and term yet. Add them under Tasks.</td></tr></tbody>'}
+async function skSave(){
+ var t=$('#kt').value,s=$('#ks').value,y=String(new Date().getFullYear()),n=0,bad=0;
+ for(var i=0;i<SK.length;i++){var x=SK[i];if(x.tp===null)continue;
+  var tm=Math.round(x.tp);
+  var rec={learnerId:x.l.id,year:y,term:t,subjectId:s,termMark:tm,level:lvl(tm)};
+  var e=DB.Reports.find(function(r){return r.learnerId===x.l.id&&r.subjectId===s&&String(r.term)===t&&String(r.year)===y});
+  if(e)rec.id=e.id;
+  try{await api('save',{table:'Reports',record:rec});n++}catch(er){bad++;if(bad===1)toast(er.message)}}
+ await load('Reports',true);if(!bad)toast(n+' report marks saved')}
 var MR=[],MT=null;
 function mDraw(){
  var c=$('#mc').value;MT=DB.Tasks.find(function(t){return t.id===$('#mt').value});
