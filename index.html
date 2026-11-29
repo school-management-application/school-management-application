@@ -3,7 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SchoolDesk</title>
+<title>SM App</title>
+<meta name="description" content="School administration and management: learners, attendance, assessment and SBA, leave, budgets and more.">
+<!-- Open Graph / link previews. Site address set to the GitHub Pages root -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SM App">
+<meta property="og:title" content="SM App - School Administration &amp; Management">
+<meta property="og:description" content="Learners, attendance, assessment and SBA, leave, budgets and daily school operations in one simple system.">
+<meta property="og:url" content="https://school-management-application.github.io/">
+<meta property="og:image" content="https://school-management-application.github.io/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SM App school administration system">
+<meta property="og:locale" content="en_ZA">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SM App - School Administration &amp; Management">
+<meta name="twitter:description" content="Learners, attendance, assessment and SBA, leave, budgets and daily school operations in one simple system.">
+<meta name="twitter:image" content="https://school-management-application.github.io/og-image.png">
+<meta name="theme-color" content="#16233b">
 <style>
 :root{--bg:#f3f5f9;--card:#fff;--tx:#1b2433;--mu:#5d6b82;--ac:#1f5fbf;--hd:#16233b;--bd:#d5dbe6;--er:#c0392b;--ok:#1e8e5a;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#10151f;--card:#18202e;--tx:#e6ebf4;--mu:#93a1b8;--ac:#5b9bff;--hd:#0b1019;--bd:#2c3748;color-scheme:dark}}
@@ -64,7 +81,7 @@ td.bad input{border-color:var(--er)} .err{color:var(--er);font-size:12px;white-s
 <div id="modal"><div class="box" id="mbox"></div></div>
 <div id="toast"></div>
 <script>
-var BRAND='SchoolDesk'; // change the system name here
+var BRAND='SM App'; // change the system name here
 var T={
 Learners:'learnerNo,idNo,firstName,surname,gender:sel(Male|Female),dob:date,grade,classId:ref(Classes),homeLanguage,status:sel(Active|Left|Transferred)',
 Parents:'learnerId:ref(Learners),name,relationship,phone,email',
@@ -117,15 +134,18 @@ function opts(list,sel,blank){return(blank?'<option value=""></option>':'')+list
 function refOpts(t){return(DB[t]||[]).map(function(r){return[r.id,lab(t,r.id)]})}
 function today(){return new Date().toISOString().slice(0,10)}
 document.getElementById('brand').textContent=BRAND;document.getElementById('hb').textContent=BRAND;document.title=BRAND;
-$('#lu').value=st('api')||'';if(st('api'))$('#lu').style.display='none';
+$('#lu').value=st('api')||'https://script.google.com/macros/s/AKfycbw7ljXYod3pwfr3md9iewmb17A0yiyHBrbTo9C92d9XbUNRS_Wi2lYWJ38ENk2oqI0uwg/exec';if(st('api'))$('#lu').style.display='none';
 
 async function doLogin(){
  try{API=$('#lu').value.trim();if(!API)return toast('Enter the web app URL');
  var d=await api('login',{email:$('#le').value,password:$('#lp').value});
  TOK=d.token;USER=d.user;st('api',API);
  $('#login').style.display='none';$('#app').style.display='block';$('#who').textContent=USER.name+' ('+USER.role+')';
+ try{PERM=await api('perms')}catch(e){PERM=null}
  buildNav();go('Dashboard')}catch(e){toast(e.message)}}
-function buildNav(){$('#nav').innerHTML=MENU.map(function(g){return'<h4>'+g[0]+'</h4>'+g[1].map(function(n){return'<a onclick="go(\''+n+'\')">'+n.replace(/([a-z])([A-Z])/g,'$1 $2')+'</a>'}).join('')}).join('')}
+var PERM=null;
+function okMenu(n){if(!PERM||n==='Dashboard')return true;var t=n==='Capture Marks'?'Marks':n;return PERM.read.indexOf(t)>-1}
+function buildNav(){$('#nav').innerHTML=MENU.map(function(g){var items=g[1].filter(okMenu);return items.length?'<h4>'+g[0]+'</h4>'+items.map(function(n){return'<a onclick="go(\''+n+'\')">'+n.replace(/([a-z])([A-Z])/g,'$1 $2')+'</a>'}).join(''):''}).join('')}
 function go(n){
  document.querySelectorAll('nav a').forEach(function(a){a.classList.toggle('on',a.textContent===n.replace(/([a-z])([A-Z])/g,'$1 $2'))});
  $('#nav').classList.remove('open');$('#main').innerHTML='<p>Loading...</p>';
